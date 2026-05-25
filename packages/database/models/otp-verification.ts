@@ -7,7 +7,7 @@ import {
   jsonb,
 } from "drizzle-orm/pg-core";
 
-export const otpVerificationsTable = pgTable("otp_verifications", {
+export const otpVerifications = pgTable("otp_verifications", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: varchar("email", { length: 255 }).notNull(),
   otp: varchar("otp", { length: 255 }).notNull(), // stored hashed
@@ -17,5 +17,5 @@ export const otpVerificationsTable = pgTable("otp_verifications", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export type SelectOtpVerification = typeof otpVerificationsTable.$inferSelect;
-export type InsertOtpVerification = typeof otpVerificationsTable.$inferInsert;
+export type SelectOtpVerification = typeof otpVerifications.$inferSelect;
+export type InsertOtpVerification = typeof otpVerifications.$inferInsert;

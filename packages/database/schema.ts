@@ -1,2 +1,2 @@
-export * from "./models/user";
+export * from "./models/users";
 export * from "./models/otp-verification";

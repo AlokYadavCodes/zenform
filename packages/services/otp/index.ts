@@ -1,8 +1,8 @@
 import crypto from "crypto";
 import argon2 from "argon2";
 import { db, eq } from "@repo/database";
-import { otpVerificationsTable } from "@repo/database/schema";
-import { usersTable } from "@repo/database/models/user";
+import { otpVerifications } from "@repo/database/schema";
+import { users } from "@repo/database/models/user";
 import { BadRequestError, ConflictError } from "../errors";
 import type EmailService from "../email";
 
@@ -19,7 +19,7 @@ export interface SignupPayload {
 }
 
 class OtpService {
-  constructor(private emailService: EmailService) {}
+  constructor(private emailService: EmailService) { }
 
   /**
    * Generate a cryptographically secure 6-digit OTP.
@@ -42,17 +42,17 @@ class OtpService {
 
     // Check if email is already registered
     const existingUser = await db
-      .select({ id: usersTable.id })
-      .from(usersTable)
-      .where(eq(usersTable.email, email));
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email));
     if (existingUser.length > 0) {
       throw new ConflictError("Email already registered");
     }
 
     // Delete any existing OTP for this email (cleanup + invalidation)
     await db
-      .delete(otpVerificationsTable)
-      .where(eq(otpVerificationsTable.email, email));
+      .delete(otpVerifications)
+      .where(eq(otpVerifications.email, email));
 
     // Generate OTP and hash both OTP and password
     const rawOtp = this.generateOtp();
@@ -73,7 +73,7 @@ class OtpService {
     );
 
     // Store OTP verification row
-    await db.insert(otpVerificationsTable).values({
+    await db.insert(otpVerifications).values({
       email,
       otp: hashedOtp,
       payload: payload as unknown as Record<string, unknown>,
@@ -97,8 +97,8 @@ class OtpService {
   ): Promise<SignupPayload> {
     const rows = await db
       .select()
-      .from(otpVerificationsTable)
-      .where(eq(otpVerificationsTable.email, email));
+      .from(otpVerifications)
+      .where(eq(otpVerifications.email, email));
 
     if (rows.length === 0 || !rows[0]) {
       throw new BadRequestError(
@@ -111,16 +111,16 @@ class OtpService {
     // Check expiry
     if (new Date() > record.expiresAt) {
       await db
-        .delete(otpVerificationsTable)
-        .where(eq(otpVerificationsTable.id, record.id));
+        .delete(otpVerifications)
+        .where(eq(otpVerifications.id, record.id));
       throw new BadRequestError("OTP has expired. Please request a new one.");
     }
 
     // Check max attempts
     if (record.attempts >= MAX_ATTEMPTS) {
       await db
-        .delete(otpVerificationsTable)
-        .where(eq(otpVerificationsTable.id, record.id));
+        .delete(otpVerifications)
+        .where(eq(otpVerifications.id, record.id));
       throw new BadRequestError(
         "Too many failed attempts. Please sign up again."
       );
@@ -131,9 +131,9 @@ class OtpService {
     if (!isValid) {
       // Increment attempts
       await db
-        .update(otpVerificationsTable)
+        .update(otpVerifications)
         .set({ attempts: record.attempts + 1 })
-        .where(eq(otpVerificationsTable.id, record.id));
+        .where(eq(otpVerifications.id, record.id));
 
       const remaining = MAX_ATTEMPTS - record.attempts - 1;
       throw new BadRequestError(
@@ -143,8 +143,8 @@ class OtpService {
 
     // Success — delete the OTP row and return payload
     await db
-      .delete(otpVerificationsTable)
-      .where(eq(otpVerificationsTable.id, record.id));
+      .delete(otpVerifications)
+      .where(eq(otpVerifications.id, record.id));
 
     return record.payload as unknown as SignupPayload;
   }
@@ -155,8 +155,8 @@ class OtpService {
   public async resendOtp(email: string): Promise<{ email: string }> {
     const rows = await db
       .select()
-      .from(otpVerificationsTable)
-      .where(eq(otpVerificationsTable.email, email));
+      .from(otpVerifications)
+      .where(eq(otpVerifications.email, email));
 
     if (rows.length === 0 || !rows[0]) {
       throw new BadRequestError(
@@ -180,8 +180,8 @@ class OtpService {
 
     // Delete old OTP
     await db
-      .delete(otpVerificationsTable)
-      .where(eq(otpVerificationsTable.id, record.id));
+      .delete(otpVerifications)
+      .where(eq(otpVerifications.id, record.id));
 
     // Generate new OTP
     const rawOtp = this.generateOtp();
@@ -192,7 +192,7 @@ class OtpService {
     );
 
     // Insert new OTP row (preserve original payload)
-    await db.insert(otpVerificationsTable).values({
+    await db.insert(otpVerifications).values({
       email,
       otp: hashedOtp,
       payload: record.payload as Record<string, unknown>,

@@ -7,10 +7,10 @@ import {
   text,
 } from "drizzle-orm/pg-core";
 
-export const usersTable = pgTable("users", {
+export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   firstName: varchar("first_name", { length: 80 }).notNull(),
-  lastName: varchar("last_name", { length: 80}),
+  lastName: varchar("last_name", { length: 80 }),
   email: varchar("email", { length: 255 }).notNull().unique(),
   emailVerified: boolean("email_verified").default(false),
   password: text("password"),
@@ -24,5 +24,5 @@ export const usersTable = pgTable("users", {
 
 });
 
-export type SelectUser = typeof usersTable.$inferSelect;
-export type InsertUser = typeof usersTable.$inferInsert;
+export type SelectUser = typeof users.$inferSelect;
+export type InsertUser = typeof users.$inferInsert;
