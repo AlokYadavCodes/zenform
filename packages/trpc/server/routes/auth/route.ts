@@ -9,8 +9,11 @@ import {
     resendOtpOutput,
     signInInput,
     signInOutput,
+    getLoggedInUserInfoInput,
+    getLoggedInUserInfoOutput,
 } from "./model";
-import { userService, otpService } from "../../services";
+import { userService } from "../../services";
+import { getAuthCookie, setAuthCookie } from "../../utils/cookies";
 
 const TAGS = ["Authentication"];
 const getPath = generatePath("/auth");
@@ -25,7 +28,7 @@ export const authRouter = router({
     .input(initiateSignupInput)
     .output(initiateSignupOutput)
     .mutation(async ({ input }) => {
-        const { email } = await otpService.initiateSignup(input);
+        const { email } = await userService.initiateRegistration(input);
         return { email };
     }),
 
@@ -37,9 +40,9 @@ export const authRouter = router({
     }})
     .input(verifyOtpInput)
     .output(verifyOtpOutput)
-    .mutation(async ({ input }) => {
-        const payload = await otpService.verifyOtp(input.email, input.otp);
-        const { id } = await userService.createVerifiedUser(payload);
+    .mutation(async ({ input, ctx }) => {
+        const { id, token } = await userService.completeRegistration(input);
+        setAuthCookie(ctx, token);
         return { id };
     }),
 
@@ -51,8 +54,8 @@ export const authRouter = router({
     }})
     .input(resendOtpInput)
     .output(resendOtpOutput)
-    .mutation(async ({ input }) => {
-        const { email } = await otpService.resendOtp(input.email);
+    .mutation(async ({ input, ctx }) => {
+        const { email } = await userService.resendRegistrationOtp(input);
         return { email };
     }),
 
@@ -64,8 +67,29 @@ export const authRouter = router({
     }})
     .input(signInInput)
     .output(signInOutput)
-    .mutation(async ({input}) => {
-        const { id } =  await userService.signInWithEmailAndPassword(input);
+    .mutation(async ({input, ctx}) => {
+        const { id, token } =  await userService.signInWithEmailAndPassword(input);
+        setAuthCookie(ctx, token);
         return { id };
+    }),
+
+    getLoggedInUserInfo: publicProcedure
+    .meta({
+        openapi: {
+            method: "GET",
+            path: getPath("getLoggedInUserInfo"),
+            tags: TAGS,
+        }
+    })
+    .input(getLoggedInUserInfoInput)
+    .output(getLoggedInUserInfoOutput)
+    .query(async ({ ctx }) => {
+        const authToken = getAuthCookie(ctx);
+        if (!authToken) {
+            throw new Error("Not authenticated");
+        }
+        
+        const { id, firstName, lastName, email } = await userService.verifyAndDecodeAuthToken(authToken);
+        return { id, firstName, lastName, email };
     })
 })

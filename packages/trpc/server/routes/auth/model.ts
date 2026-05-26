@@ -40,3 +40,12 @@ export const signInInput = z.object({
 export const signInOutput = z.object({
     id: z.string().describe("ID of the authenticated user"),
 });
+
+export const getLoggedInUserInfoInput = z.undefined();
+
+export const getLoggedInUserInfoOutput = z.object({
+    id: z.string().describe("ID of the authenticated user"),
+    firstName: z.string().describe("First name of the authenticated user"),
+    lastName: z.string().describe("Last name of the authenticated user").nullable(),
+    email: z.string().describe("Email of the authenticated user"),
+})

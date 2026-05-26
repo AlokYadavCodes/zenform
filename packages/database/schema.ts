@@ -1,5 +1,6 @@
 export * from "./models/users";
-export * from "./models/otp-verification";
+export * from "./models/pending-registrations";
+export * from "./models/verification-challenges";
 
 export * from "./models/workspaces/workspaces"
 export * from "./models/workspaces/workspace-invitations"
@@ -19,5 +20,3 @@ export * from "./models/analytics/analytics-events"
 export * from "./models/themes"
 
 export * from "./models/relations";
-
-

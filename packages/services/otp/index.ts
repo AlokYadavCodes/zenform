@@ -1,174 +1,101 @@
 import crypto from "crypto";
-import argon2 from "argon2";
-import { db, eq } from "@repo/database";
-import { otpVerifications } from "@repo/database/schema";
-import { users } from "@repo/database/models/users";
-import { BadRequestError, ConflictError } from "../errors";
-import type EmailService from "../email";
+import { and, db, eq } from "@repo/database";
+import { verificationChallenges, type VerificationPurpose } from "@repo/database/schema";
+import { BadRequestError } from "../errors";
+import { env } from "../env";
 
 const OTP_LENGTH = 6;
 const OTP_EXPIRY_MINUTES = 5;
 const MAX_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SECONDS = 60;
 
-export interface SignupPayload {
-  firstName: string;
-  lastName: string;
-  email: string;
-  hashedPassword: string;
-}
+type ChallengeInput = {
+  target: string;
+  purpose: VerificationPurpose;
+};
+
+type CreateChallengeInput = ChallengeInput & {
+  resourceId: string;
+};
+
+type VerifyChallengeInput = ChallengeInput & {
+  code: string;
+};
 
 class OtpService {
-  constructor(private emailService: EmailService) { }
-
-  /**
-   * Generate a cryptographically secure 6-digit OTP.
-   */
   private generateOtp(): string {
     const num = crypto.randomInt(0, 10 ** OTP_LENGTH);
     return num.toString().padStart(OTP_LENGTH, "0");
   }
 
-  /**
-   * Initiate signup: validate email uniqueness, store OTP + payload, send email.
-   */
-  public async initiateSignup(input: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    password: string;
-  }): Promise<{ email: string }> {
-    const { firstName, lastName, email, password } = input;
+  private hashOtp(input: VerifyChallengeInput): string {
+    const { purpose, target, code } = input;
+    return crypto
+      .createHmac("sha256", env.OTP_SECRET)
+      .update(`${purpose}:${target}:${code}`)
+      .digest("hex");
+  }
 
-    // Check if email is already registered
-    const existingUser = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email));
-    if (existingUser.length > 0) {
-      throw new ConflictError("Email already registered");
+  private isOtpMatch(input: VerifyChallengeInput & { codeHash: string }): boolean {
+    const expected = Buffer.from(input.codeHash, "hex");
+    const actual = Buffer.from(this.hashOtp(input), "hex");
+
+    if (expected.length !== actual.length) {
+      return false;
     }
 
-    // Delete any existing OTP for this email (cleanup + invalidation)
-    await db
-      .delete(otpVerifications)
-      .where(eq(otpVerifications.email, email));
+    return crypto.timingSafeEqual(expected, actual);
+  }
 
-    // Generate OTP and hash both OTP and password
-    const rawOtp = this.generateOtp();
-    const [hashedOtp, hashedPassword] = await Promise.all([
-      argon2.hash(rawOtp),
-      argon2.hash(password),
-    ]);
-
-    const payload: SignupPayload = {
-      firstName,
-      lastName,
-      email,
-      hashedPassword,
-    };
-
-    const expiresAt = new Date(
-      Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000
+  private getChallengeWhere(input: ChallengeInput) {
+    return and(
+      eq(verificationChallenges.target, input.target),
+      eq(verificationChallenges.purpose, input.purpose)
     );
+  }
 
-    // Store OTP verification row
-    await db.insert(otpVerifications).values({
-      email,
-      otp: hashedOtp,
-      payload: payload as unknown as Record<string, unknown>,
+  public async createChallenge(input: CreateChallengeInput): Promise<{ code: string; expiresAt: Date }> {
+    const code = this.generateOtp();
+    const codeHash = this.hashOtp({ ...input, code });
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+
+    // delete (if any)
+    await db.delete(verificationChallenges).where(this.getChallengeWhere(input));
+
+    await db.insert(verificationChallenges).values({
+      target: input.target,
+      purpose: input.purpose,
+      resourceId: input.resourceId,
+      codeHash,
       attempts: 0,
       expiresAt,
     });
 
-    // Send OTP email
-    await this.emailService.sendOtpEmail(email, rawOtp);
-
-    return { email };
+    return { code, expiresAt };
   }
 
-  /**
-   * Verify OTP: check expiry, attempts, and hash match.
-   * Returns the stored signup payload on success.
-   */
-  public async verifyOtp(
-    email: string,
-    otp: string
-  ): Promise<SignupPayload> {
+  public async resendChallenge(input: ChallengeInput): Promise<{ code: string; expiresAt: Date }> {
     const rows = await db
       .select()
-      .from(otpVerifications)
-      .where(eq(otpVerifications.email, email));
+      .from(verificationChallenges)
+      .where(this.getChallengeWhere(input));
 
     if (rows.length === 0 || !rows[0]) {
       throw new BadRequestError(
-        "No verification pending for this email. Please sign up again."
+        "No verification challenge found. Please request a new code."
       );
     }
 
     const record = rows[0];
 
-    // Check expiry
-    if (new Date() > record.expiresAt) {
+    if (new Date() > record.expiresAt || record.attempts >= MAX_ATTEMPTS) {
       await db
-        .delete(otpVerifications)
-        .where(eq(otpVerifications.id, record.id));
-      throw new BadRequestError("OTP has expired. Please request a new one.");
+        .delete(verificationChallenges)
+        .where(eq(verificationChallenges.id, record.id));
+      throw new BadRequestError("Verification challenge expired. Please restart the flow.");
     }
 
-    // Check max attempts
-    if (record.attempts >= MAX_ATTEMPTS) {
-      await db
-        .delete(otpVerifications)
-        .where(eq(otpVerifications.id, record.id));
-      throw new BadRequestError(
-        "Too many failed attempts. Please sign up again."
-      );
-    }
-
-    // Verify OTP hash
-    const isValid = await argon2.verify(record.otp, otp);
-    if (!isValid) {
-      // Increment attempts
-      await db
-        .update(otpVerifications)
-        .set({ attempts: record.attempts + 1 })
-        .where(eq(otpVerifications.id, record.id));
-
-      const remaining = MAX_ATTEMPTS - record.attempts - 1;
-      throw new BadRequestError(
-        `Invalid OTP. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-      );
-    }
-
-    // Success — delete the OTP row and return payload
-    await db
-      .delete(otpVerifications)
-      .where(eq(otpVerifications.id, record.id));
-
-    return record.payload as unknown as SignupPayload;
-  }
-
-  /**
-   * Resend OTP: enforce cooldown, invalidate old OTP, generate and send new one.
-   */
-  public async resendOtp(email: string): Promise<{ email: string }> {
-    const rows = await db
-      .select()
-      .from(otpVerifications)
-      .where(eq(otpVerifications.email, email));
-
-    if (rows.length === 0 || !rows[0]) {
-      throw new BadRequestError(
-        "No verification pending for this email. Please sign up again."
-      );
-    }
-
-    const record = rows[0];
-
-    // Enforce cooldown
-    const secondsSinceCreated =
-      (Date.now() - record.createdAt.getTime()) / 1000;
+    const secondsSinceCreated = (Date.now() - record.createdAt.getTime()) / 1000;
     if (secondsSinceCreated < RESEND_COOLDOWN_SECONDS) {
       const waitSeconds = Math.ceil(
         RESEND_COOLDOWN_SECONDS - secondsSinceCreated
@@ -178,32 +105,83 @@ class OtpService {
       );
     }
 
-    // Delete old OTP
-    await db
-      .delete(otpVerifications)
-      .where(eq(otpVerifications.id, record.id));
+    const code = this.generateOtp();
+    const codeHash = this.hashOtp({ ...input, code });
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
-    // Generate new OTP
-    const rawOtp = this.generateOtp();
-    const hashedOtp = await argon2.hash(rawOtp);
+    await db.delete(verificationChallenges).where(eq(verificationChallenges.id, record.id));
 
-    const expiresAt = new Date(
-      Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000
-    );
-
-    // Insert new OTP row (preserve original payload)
-    await db.insert(otpVerifications).values({
-      email,
-      otp: hashedOtp,
-      payload: record.payload as Record<string, unknown>,
+    await db.insert(verificationChallenges).values({
+      target: record.target,
+      purpose: record.purpose,
+      resourceId: record.resourceId,
+      codeHash,
       attempts: 0,
       expiresAt,
     });
 
-    // Send new OTP email
-    await this.emailService.sendOtpEmail(email, rawOtp);
+    return { code, expiresAt };
+  }
 
-    return { email };
+  public async verifyChallenge(input: VerifyChallengeInput): Promise<{ resourceId: string }> {
+    const rows = await db
+      .select()
+      .from(verificationChallenges)
+      .where(this.getChallengeWhere(input));
+
+    if (rows.length === 0 || !rows[0]) {
+      throw new BadRequestError(
+        "No verification code found. Please request a new code."
+      );
+    }
+
+    const record = rows[0];
+
+    if (new Date() > record.expiresAt) {
+      await db
+        .delete(verificationChallenges)
+        .where(eq(verificationChallenges.id, record.id));
+      throw new BadRequestError("OTP has expired. Please request a new one.");
+    }
+
+    if (record.attempts >= MAX_ATTEMPTS) {
+      await db
+        .delete(verificationChallenges)
+        .where(eq(verificationChallenges.id, record.id));
+      throw new BadRequestError(
+        "Too many failed attempts. Please restart the flow."
+      );
+    }
+
+    const isValid = this.isOtpMatch({ ...input, codeHash: record.codeHash });
+    if (!isValid) {
+      const nextAttempts = record.attempts + 1;
+
+      if (nextAttempts >= MAX_ATTEMPTS) {
+        await db
+          .delete(verificationChallenges)
+          .where(eq(verificationChallenges.id, record.id));
+        throw new BadRequestError(
+          "Too many failed attempts. Please restart the flow."
+        );
+      }
+
+      await db
+        .update(verificationChallenges)
+        .set({ attempts: nextAttempts })
+        .where(eq(verificationChallenges.id, record.id));
+
+      const remaining = MAX_ATTEMPTS - nextAttempts;
+      throw new BadRequestError(
+        `Invalid OTP. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+      );
+    }
+
+    await db
+      .delete(verificationChallenges)
+      .where(eq(verificationChallenges.id, record.id));
+
+    return { resourceId: record.resourceId };
   }
 }
 

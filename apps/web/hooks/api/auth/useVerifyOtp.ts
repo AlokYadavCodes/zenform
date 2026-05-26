@@ -1,7 +1,12 @@
 import { trpc } from "~/trpc/client";
 
 export function useVerifyOtp() {
-    const mutation = trpc.auth.verifyOtp.useMutation();
+    const utils = trpc.useUtils();
+    const mutation = trpc.auth.verifyOtp.useMutation({
+        onSuccess: async () => {
+            await utils.auth.getLoggedInUserInfo.invalidate();
+        }
+    });
 
     return {
         verifyOtp: mutation.mutate,
