@@ -1,4 +1,4 @@
-import { publicProcedure, router } from "../../trpc";
+import { protectedProcedure, publicProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 import {
     initiateSignupInput,
@@ -11,9 +11,11 @@ import {
     signInOutput,
     getLoggedInUserInfoInput,
     getLoggedInUserInfoOutput,
+    logoutInput,
+    logoutOutput,
 } from "./model";
 import { userService } from "../../services";
-import { getAuthCookie, setAuthCookie } from "../../utils/cookies";
+import { clearAuthCookie, getAuthCookie, setAuthCookie } from "../../utils/cookies";
 
 const TAGS = ["Authentication"];
 const getPath = generatePath("/auth");
@@ -41,8 +43,8 @@ export const authRouter = router({
     .input(verifyOtpInput)
     .output(verifyOtpOutput)
     .mutation(async ({ input, ctx }) => {
-        const { id, token } = await userService.completeRegistration(input);
-        setAuthCookie(ctx, token);
+        const { id, sessionToken } = await userService.completeRegistration(input);
+        setAuthCookie(ctx, sessionToken);
         return { id };
     }),
 
@@ -54,7 +56,7 @@ export const authRouter = router({
     }})
     .input(resendOtpInput)
     .output(resendOtpOutput)
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input }) => {
         const { email } = await userService.resendRegistrationOtp(input);
         return { email };
     }),
@@ -68,12 +70,12 @@ export const authRouter = router({
     .input(signInInput)
     .output(signInOutput)
     .mutation(async ({input, ctx}) => {
-        const { id, token } =  await userService.signInWithEmailAndPassword(input);
-        setAuthCookie(ctx, token);
+        const { id, sessionToken } =  await userService.signInWithEmailAndPassword(input);
+        setAuthCookie(ctx, sessionToken);
         return { id };
     }),
 
-    getLoggedInUserInfo: publicProcedure
+    getLoggedInUserInfo: protectedProcedure
     .meta({
         openapi: {
             method: "GET",
@@ -84,12 +86,24 @@ export const authRouter = router({
     .input(getLoggedInUserInfoInput)
     .output(getLoggedInUserInfoOutput)
     .query(async ({ ctx }) => {
-        const authToken = getAuthCookie(ctx);
-        if (!authToken) {
-            throw new Error("Not authenticated");
-        }
-        
-        const { id, firstName, lastName, email } = await userService.verifyAndDecodeAuthToken(authToken);
+        const { id, firstName, lastName, email } = ctx.user;
         return { id, firstName, lastName, email };
-    })
+    }),
+
+    logout: publicProcedure
+    .meta({ openapi: {
+        method: "POST",
+        path: getPath("logout"),
+        tags: TAGS,
+    }})
+    .input(logoutInput)
+    .output(logoutOutput)
+    .mutation(async ({ ctx }) => {
+        const sessionToken = getAuthCookie(ctx);
+        if (sessionToken) {
+            await userService.revokeSessionToken(sessionToken);
+        }
+        clearAuthCookie(ctx);
+        return { success: true as const };
+    }),
 })

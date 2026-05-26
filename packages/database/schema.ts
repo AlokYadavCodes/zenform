@@ -1,4 +1,5 @@
 export * from "./models/users";
+export * from "./models/auth-sessions";
 export * from "./models/pending-registrations";
 export * from "./models/verification-challenges";
 

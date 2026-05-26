@@ -5,6 +5,8 @@ import { AppError } from "@repo/services/errors";
 import { createContext } from "./context";
 import { ERROR_CODE_MAP } from "./utils/error-code-map";
 import { env } from "../env";
+import { getAuthCookie, setAuthCookie } from "./utils/cookies";
+import { userService } from "./services";
 
 export const tRPCContext = initTRPC
   .meta<OpenApiMeta>()
@@ -45,5 +47,28 @@ const errorHandler = tRPCContext.middleware(async ({ next }) => {
   return result;
 });
 
+const authHandler = tRPCContext.middleware(async ({ ctx, next }) => {
+  const sessionToken = getAuthCookie(ctx);
+  if (!sessionToken) {
+    throw new TRPCError({
+      code: "UNAUTHORIZED",
+      message: "Not authenticated",
+    });
+  }
+
+  const { user, refreshed } = await userService.validateSessionToken(sessionToken);
+  if (refreshed) {
+    setAuthCookie(ctx, sessionToken);
+  }
+
+  return next({
+    ctx: {
+      ...ctx,
+      user,
+    },
+  });
+});
+
 export const router = tRPCContext.router;
 export const publicProcedure = tRPCContext.procedure.use(errorHandler);
+export const protectedProcedure = publicProcedure.use(authHandler);

@@ -49,3 +49,9 @@ export const getLoggedInUserInfoOutput = z.object({
     lastName: z.string().describe("Last name of the authenticated user").nullable(),
     email: z.string().describe("Email of the authenticated user"),
 })
+
+export const logoutInput = z.object({});
+
+export const logoutOutput = z.object({
+    success: z.literal(true),
+});

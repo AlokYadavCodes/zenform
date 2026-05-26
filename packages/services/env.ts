@@ -9,9 +9,9 @@ const envSchema = z.object({
 
   JWT_SECRET: z.string().describe("JWT secret key"),
   OTP_SECRET: z.string().min(32).describe("Secret key used to hash OTP codes"),
-  GOOGLE_OAUTH_CLIENT_ID: z.string().optional().describe("Google OAuth client id"),
-  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional().describe("Google OAuth client secret"),
-  GOOGLE_OAUTH_REDIRECT_URI: z.string().optional().describe("Google OAuth redirect URI"),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().describe("Google OAuth client id"),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().describe("Google OAuth client secret"),
+  GOOGLE_OAUTH_REDIRECT_URI: z.string().describe("Google OAuth redirect URI"),
 
 });
 

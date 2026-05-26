@@ -1,21 +1,24 @@
 import { CookieOptions, Response, Request } from "express";
+import { AUTH_COOKIE_NAME } from "../../client/auth";
 import { env } from "../../env";
-import { TRPCContext } from "../context";
+import { AUTH_SESSION_MAX_AGE_MS } from "@repo/services/user";
+import type { TRPCContext } from "../context";
 
-const ONE_MINUTE = 60 * 1000; // milliseconds
-const ONE_HOUR = 60 * ONE_MINUTE;
-const ONE_DAY = 24 * ONE_HOUR;
-const ONE_WEEK = 7 * ONE_DAY;
-const ONE_MONTH = 30 * ONE_DAY;
-const ONE_YEAR = 365 * ONE_DAY;
-
+export const AUTH_COOKIE_MAX_AGE_MS = AUTH_SESSION_MAX_AGE_MS;
 
 const defaultCookieOption: CookieOptions = {
     path: "/",
     httpOnly: true,
     secure: env.NODE_ENV === "development" ? false : true,
     sameSite: "lax",
-    maxAge: ONE_YEAR,
+    maxAge: AUTH_COOKIE_MAX_AGE_MS,
+}
+
+export function getDefaultCookieOptions(options?: CookieOptions): CookieOptions {
+    return {
+        ...defaultCookieOption,
+        ...options,
+    };
 }
 
 export function setCookieFactory(res: Response){
@@ -36,15 +39,20 @@ export function getCookieFactory(req: Request){
 
 export function clearCookieFactory(res: Response){
     return function clearCookie(name: string) {
-        res.clearCookie(name);
+        res.clearCookie(name, getDefaultCookieOptions({ maxAge: undefined }));
     }
 }
 
-// Authentication cookies
-const AUTH_COOKIE_NAME = "zenform_auth_token";
+export function setAuthCookieValue(res: Response, sessionToken: string) {
+    res.cookie(AUTH_COOKIE_NAME, sessionToken, defaultCookieOption);
+}
 
-export function setAuthCookie(ctx: TRPCContext, accessToken: string) {
-    ctx.setCookie(AUTH_COOKIE_NAME, accessToken);
+export function clearAuthCookieValue(res: Response) {
+    res.clearCookie(AUTH_COOKIE_NAME, getDefaultCookieOptions({ maxAge: undefined }));
+}
+
+export function setAuthCookie(ctx: TRPCContext, sessionToken: string) {
+    ctx.setCookie(AUTH_COOKIE_NAME, sessionToken);
 }
 
 export function getAuthCookie(ctx: TRPCContext): string | undefined {

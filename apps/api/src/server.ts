@@ -10,6 +10,7 @@ import { apiReference } from "@scalar/express-api-reference";
 import { serverRouter, createContext } from "@repo/trpc/server";
 
 import { env } from "./env";
+import { googleAuthRouter } from "./routes/google-auth";
 
 export const app = express();
 const openApiDocument = generateOpenApiDocument(serverRouter, {
@@ -21,7 +22,7 @@ const openApiDocument = generateOpenApiDocument(serverRouter, {
 if (env.NODE_ENV !== "prod") {
   app.use(
     cors({
-      origin: "http://localhost:3000",
+      origin: env.WEB_APP_URL,
       credentials: true,
     }),
   );
@@ -29,6 +30,7 @@ if (env.NODE_ENV !== "prod") {
 
 app.use(cookieParser());
 app.use(express.json());
+app.use("/auth/google", googleAuthRouter);
 
 app.get("/", (req, res) => {
   return res.json({ message: "Zenform is up and running..." });

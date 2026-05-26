@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import { users } from "./users";
+import { authSessions } from "./auth-sessions";
 import { workspaceMembers } from "../schema";
 import { workspaces } from "../schema";
 import { forms } from "../schema";
@@ -12,7 +13,12 @@ import { submissionAnswers } from "../schema";
 import { analyticsEvents } from "../schema";
 
 export const usersRelations = relations(users, ({ many }) => ({
+  authSessions: many(authSessions),
   workspaceMembers: many(workspaceMembers),
+}));
+
+export const authSessionsRelations = relations(authSessions, ({ one }) => ({
+  user: one(users, { fields: [authSessions.userId], references: [users.id] }),
 }));
 
 export const workspacesRelations = relations(workspaces, ({ many, one }) => ({

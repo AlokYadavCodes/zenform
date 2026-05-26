@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, SubmitHandler } from "react-hook-form";
@@ -16,9 +15,15 @@ import { useLogin } from "~/hooks/api";
 
 type LoginFormData = z.infer<typeof signInInput>;
 
-export default function LoginPage() {
+type LoginFormProps = {
+  nextPath: string;
+  authError?: string | null;
+};
+
+export function LoginForm({ nextPath, authError }: LoginFormProps) {
   const router = useRouter();
-  const { login, isPending, error: serverError, isSuccess, reset } = useLogin();
+  const { login, isPending, error: serverError, reset } = useLogin();
+  const displayError = serverError ?? authError;
 
   const {
     register,
@@ -32,18 +37,17 @@ export default function LoginPage() {
     },
   });
 
-  useEffect(() => {
-    if (isSuccess) router.push("/dashboard");
-  }, [isSuccess, router]);
-
   const onSubmit: SubmitHandler<LoginFormData> = (data) => {
     reset();
-    login(data);
+    login(data, {
+      onSuccess: () => {
+        router.replace(nextPath);
+      },
+    });
   };
 
   return (
     <div>
-      {/* Header */}
       <div className="mb-6">
         <h1 className="text-xl font-semibold text-foreground tracking-tight">
           Welcome back
@@ -53,22 +57,16 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Google Auth */}
-      <GoogleAuthButton />
-
-      {/* Divider */}
+      <GoogleAuthButton nextPath={nextPath} />
       <AuthDivider />
 
-      {/* Server error banner */}
-      {serverError && (
+      {displayError && (
         <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-md mb-4">
-          {serverError}
+          {displayError}
         </div>
       )}
 
-      {/* Login Form */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        {/* Email */}
         <div className="space-y-2">
           <Label htmlFor="login-email" className="text-xs text-muted-foreground">
             Email
@@ -86,7 +84,6 @@ export default function LoginPage() {
           )}
         </div>
 
-        {/* Password */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <Label htmlFor="login-password" className="text-xs text-muted-foreground">
@@ -112,7 +109,6 @@ export default function LoginPage() {
           )}
         </div>
 
-        {/* Submit */}
         <Button
           type="submit"
           className="w-full h-10 bg-[#0078d4] hover:bg-[#1a8ad4] text-white font-medium cursor-pointer"
@@ -122,11 +118,10 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      {/* Signup link */}
       <p className="text-center text-sm text-muted-foreground mt-6">
         Don&apos;t have an account?{" "}
         <Link
-          href="/auth/signup"
+          href="/signup"
           className="text-[#0078d4] hover:text-[#1a8ad4] font-medium transition-colors"
         >
           Sign up

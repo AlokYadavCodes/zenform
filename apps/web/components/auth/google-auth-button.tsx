@@ -1,14 +1,28 @@
 "use client";
 
 import { Button } from "~/components/ui/button";
+import { env } from "~/env";
 
-export function GoogleAuthButton() {
+type GoogleAuthButtonProps = {
+  nextPath?: string;
+};
+
+export function GoogleAuthButton({ nextPath }: GoogleAuthButtonProps) {
+  const onClick = () => {
+    const url = new URL("/auth/google/start", env.NEXT_PUBLIC_API_BASE_URL);
+    if (nextPath) {
+      url.searchParams.set("next", nextPath);
+    }
+
+    window.location.assign(url.toString());
+  };
+
   return (
     <Button
       type="button"
       variant="outline"
       className="w-full h-11 gap-3 text-sm font-medium cursor-pointer"
-      onClick={() => {}}
+      onClick={onClick}
     >
       <svg viewBox="0 0 24 24" width="20" height="20" xmlns="http://www.w3.org/2000/svg">
         <path
