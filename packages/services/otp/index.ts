@@ -2,7 +2,7 @@ import crypto from "crypto";
 import argon2 from "argon2";
 import { db, eq } from "@repo/database";
 import { otpVerifications } from "@repo/database/schema";
-import { users } from "@repo/database/models/user";
+import { users } from "@repo/database/models/users";
 import { BadRequestError, ConflictError } from "../errors";
 import type EmailService from "../email";
 

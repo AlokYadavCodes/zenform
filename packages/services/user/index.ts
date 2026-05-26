@@ -1,5 +1,5 @@
 import argon2 from "argon2"
-import { users } from "@repo/database/models/user";
+import { users } from "@repo/database/models/users";
 import { createUserWithEmailAndPasswordInput, signInWithEmailAndPasswordInput, SignInWithEmailAndPasswordInputType, type CreateUserWithEmailAndPasswordInputType } from "./model";
 import { db, eq } from "@repo/database";
 import { BadRequestError, ConflictError, UnauthorizedError } from "../errors";
